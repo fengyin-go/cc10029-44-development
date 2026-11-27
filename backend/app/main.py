@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
-from app.store import store
+from app.store import ACCEPTANCE_TABLES, store
 
 app = FastAPI(title="教学诊改协同台", version="1.0.0")
 
@@ -25,7 +25,10 @@ app.add_middleware(
 @app.get("/api/health")
 def health() -> dict[str, object]:
     """健康检查：确认服务已经监听、示例数据已经就绪。"""
-    return {"ok": True, "app": settings.app_name, "modules": len(store.module_names())}
+    business_modules = [
+        name for name in store.module_names() if name not in ACCEPTANCE_TABLES
+    ]
+    return {"ok": True, "app": settings.app_name, "modules": len(business_modules)}
 
 
 @app.get("/api/overview")

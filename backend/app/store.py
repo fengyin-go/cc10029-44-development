@@ -4,9 +4,14 @@
 """
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from typing import Any
 
 from app.seed import SEED_ROWS
+
+# 验收链路专用表：不参与通用资源路由，由验收领域服务单独维护。
+ACCEPTANCE_TABLES = ("acceptance_application", "acceptance_case")
 
 
 class Store:
@@ -14,6 +19,20 @@ class Store:
         self._tables: dict[str, list[dict[str, Any]]] = {
             name: [dict(row) for row in rows] for name, rows in SEED_ROWS.items()
         }
+        # 测试里 clear_all 后仍需要这些表存在
+        for name in ACCEPTANCE_TABLES:
+            self._tables.setdefault(name, [])
+        # 验收申请与证据撤回存在并发冲突，所有"先检查再写入"的流程都要在锁内完成
+        self._lock = threading.RLock()
+
+    @contextmanager
+    def locked(self) -> Any:
+        """串行化领域服务的检查—写入流程，保证并发重试只落一份正式结论。"""
+        self._lock.acquire()
+        try:
+            yield
+        finally:
+            self._lock.release()
 
     def module_names(self) -> list[str]:
         return sorted(self._tables)
@@ -30,6 +49,9 @@ class Store:
     def overview(self) -> dict[str, object]:
         modules: list[dict[str, object]] = []
         for name in self.module_names():
+            if name in ACCEPTANCE_TABLES:
+                # 验收申请/结论是内部台账，不计入业务模块看板
+                continue
             rows = self.rows(name)
             modules.append({
                 "name": name,
